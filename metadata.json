@@ -1,0 +1,5 @@
+{
+  "name": "ResearchLM",
+  "description": "A professional AI-powered research assistant and notebook application inspired by NotebookLM, featuring source management, interactive chat, and structured note-taking.",
+  "requestFramePermissions": []
+}
