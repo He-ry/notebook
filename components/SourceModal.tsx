@@ -1,100 +1,228 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { Source } from '../types';
+import { notebookApi, RepositoryType } from '../api/notebook';
 
 interface SourceModalProps {
+  notebookId: string;
   onClose: () => void;
   onAdd: (source: Source) => void;
 }
 
 type ModalMode = 'grid' | 'paste';
 
-const SourceModal: React.FC<SourceModalProps> = ({ onClose, onAdd }) => {
+const SourceModal: React.FC<SourceModalProps> = ({ notebookId, onClose, onAdd }) => {
   const [search, setSearch] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [mode, setMode] = useState<ModalMode>('grid');
   const [pastedText, setPastedText] = useState('');
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const simulateUpload = (fileName: string, type: 'pdf' | 'doc' | 'link' | 'text') => {
+  useEffect(() => {
+    if (uploadError) {
+      const timer = setTimeout(() => {
+        setUploadError(null);
+      }, 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [uploadError]);
+
+  const getFileType = (filename: string): RepositoryType => {
+    const ext = filename.split('.').pop()?.toLowerCase();
+    switch (ext) {
+      case 'pdf': return 'pdf';
+      case 'doc':
+      case 'docx': return 'doc';
+      case 'mp3':
+      case 'wav':
+      case 'm4a':
+      case 'aac': return 'audio';
+      case 'jpg':
+      case 'jpeg':
+      case 'png':
+      case 'gif':
+      case 'webp': return 'image';
+      case 'html':
+      case 'htm': return 'website';
+      case 'txt':
+      case 'md': return 'text';
+      default: return 'text';
+    }
+  };
+
+  const handleFileUpload = async (file: File) => {
     setIsUploading(true);
     setIsSuccess(false);
-    
-    // Simulate processing time
-    setTimeout(() => {
+    setUploadError(null);
+
+    try {
+      const fileVo = await notebookApi.uploadFile(file);
+      
+      const repoVo = await notebookApi.createRepository({
+        notebookId,
+        filePath: fileVo.url,
+        name: fileVo.originalFileName || fileVo.fileName,
+        size: fileVo.fileSize,
+        type: getFileType(file.name)
+      });
+
+      onAdd({
+        id: repoVo.id,
+        title: fileVo.originalFileName || fileVo.fileName,
+        type: getFileType(file.name),
+        content: `针对 "${fileVo.originalFileName || fileVo.fileName}" 的深度解析已完成。`,
+        date: new Date().toLocaleDateString('zh-CN'),
+        filePath: fileVo.url,
+        fileSize: fileVo.fileSize
+      });
+
       setIsUploading(false);
       setIsSuccess(true);
-      
-      // Delay to allow user to see the success state
+
       setTimeout(() => {
-        onAdd({
-          id: Math.random().toString(36).substr(2, 9),
-          title: fileName,
-          type: type,
-          content: `针对 "${fileName}" 的深度解析已完成。Gemini 已自动为您生成了摘要。`,
-          date: new Date().toLocaleDateString('zh-CN')
-        });
         setIsSuccess(false);
-      }, 1000);
-    }, 1500);
+        onClose();
+      }, 1500);
+    } catch (error: any) {
+      setIsUploading(false);
+      setIsSuccess(false);
+      console.error('上传失败:', error);
+      const errorMsg = error.message === '系统异常' ? '系统异常，请稍后重试' : (error.message || '上传失败，请重试');
+      setUploadError(errorMsg);
+    }
+  };
+
+  const handleWebsiteUpload = async (url: string) => {
+    setIsUploading(true);
+    setIsSuccess(false);
+    setUploadError(null);
+
+    try {
+      const websiteName = url.replace(/^https?:\/\//, '').split('/')[0] || url;
+      
+      const repoVo = await notebookApi.createRepository({
+        notebookId,
+        filePath: url,
+        name: websiteName,
+        size: 0,
+        type: 'website'
+      });
+
+      onAdd({
+        id: repoVo.id,
+        title: websiteName,
+        type: 'website',
+        content: `针对 "${websiteName}" 的深度解析已完成。`,
+        date: new Date().toLocaleDateString('zh-CN'),
+        filePath: url,
+        fileSize: 0
+      });
+
+      setIsUploading(false);
+      setIsSuccess(true);
+
+      setTimeout(() => {
+        setIsSuccess(false);
+        onClose();
+      }, 1500);
+    } catch (error: any) {
+      setIsUploading(false);
+      setIsSuccess(false);
+      console.error('添加网址失败:', error);
+      const errorMsg = error.message === '系统异常' ? '系统异常，请稍后重试' : (error.message || '添加网址失败，请重试');
+      setUploadError(errorMsg);
+    }
+  };
+
+  const handleTextUpload = async (text: string) => {
+    setIsUploading(true);
+    setIsSuccess(false);
+    setUploadError(null);
+
+    try {
+      const title = text.trim().split('\n')[0].slice(0, 24) + (text.length > 24 ? '...' : '');
+      
+      const repoVo = await notebookApi.createRepository({
+        notebookId,
+        filePath: '',
+        name: title || '粘贴的文本资料',
+        size: text.length,
+        type: 'text'
+      });
+
+      onAdd({
+        id: repoVo.id,
+        title: title || '粘贴的文本资料',
+        type: 'text',
+        content: `针对 "${title || '粘贴的文本资料'}" 的深度解析已完成。`,
+        date: new Date().toLocaleDateString('zh-CN'),
+        fileSize: text.length
+      });
+
+      setIsUploading(false);
+      setIsSuccess(true);
+
+      setTimeout(() => {
+        setIsSuccess(false);
+        setMode('grid');
+        setPastedText('');
+        onClose();
+      }, 1500);
+    } catch (error: any) {
+      setIsUploading(false);
+      setIsSuccess(false);
+      console.error('添加文本失败:', error);
+      const errorMsg = error.message === '系统异常' ? '系统异常，请稍后重试' : (error.message || '添加文本失败，请重试');
+      setUploadError(errorMsg);
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const type: 'pdf' | 'doc' = file.name.endsWith('.pdf') ? 'pdf' : 'doc';
-      simulateUpload(file.name, type);
+      handleFileUpload(file);
     }
-    // Reset file input value to allow selecting same file again if needed
     if (fileInputRef.current) fileInputRef.current.value = '';
-  };
-
-  const handlePasteSubmit = () => {
-    if (!pastedText.trim()) return;
-    const title = pastedText.trim().split('\n')[0].slice(0, 24) + (pastedText.length > 24 ? '...' : '');
-    simulateUpload(title || '粘贴的文本资料', 'text');
-    setMode('grid');
-    setPastedText('');
   };
 
   const handleBoxClick = () => {
     if (!isUploading && !isSuccess) fileInputRef.current?.click();
   };
 
+  const handlePasteSubmit = () => {
+    if (!pastedText.trim()) return;
+    handleTextUpload(pastedText);
+  };
+
+  const handleWebsiteClick = () => {
+    const url = prompt('请输入网址 (例如: https://example.com)');
+    if (url && url.trim()) {
+      handleWebsiteUpload(url.trim());
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      {/* Backdrop: Glass effect with blur */}
       <div 
         className="absolute inset-0 bg-black/10 backdrop-blur-md transition-opacity duration-700" 
         onClick={onClose}
       />
       
       <div className="w-full max-w-[720px] relative z-10 animate-in fade-in zoom-in duration-500">
-        {/* Hidden File Input */}
         <input 
           type="file" 
           ref={fileInputRef} 
           className="hidden" 
           onChange={handleFileChange}
-          accept=".pdf,.doc,.docx,.txt"
+          accept=".pdf,.doc,.docx,.txt,.md,.mp3,.wav,.m4a,.jpg,.jpeg,.png,.gif,.html,.htm"
         />
 
-        {/* Modal Main Content: Semi-transparent with high-quality glass blur */}
         <div className="bg-white/70 backdrop-blur-2xl rounded-[40px] shadow-[0_40px_100px_-20px_rgba(0,0,0,0.15)] p-8 md:p-12 border border-white/50 overflow-hidden relative min-h-[520px] flex flex-col">
           
-          {/* Processing Overlay */}
-          {isUploading && (
-            <div className="absolute inset-0 bg-white/40 z-50 flex flex-col items-center justify-center backdrop-blur-md animate-in fade-in duration-300">
-              <div className="w-12 h-12 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin mb-5"></div>
-              <p className="text-[15px] font-bold text-gray-700">正在为您上传并处理资料...</p>
-              <p className="text-[11px] text-gray-400 mt-2 font-medium">Gemini 正在提取核心观点与上下文</p>
-            </div>
-          )}
-
-          {/* Success Overlay */}
           {isSuccess && (
-            <div className="absolute inset-0 bg-white/40 z-50 flex flex-col items-center justify-center backdrop-blur-md animate-in fade-in duration-300">
+            <div className="absolute inset-0 bg-white/40 z-40 flex flex-col items-center justify-center backdrop-blur-md animate-in fade-in duration-300">
               <div className="w-16 h-16 bg-emerald-500 rounded-full flex items-center justify-center text-white mb-5 shadow-xl shadow-emerald-200 animate-in zoom-in-50 duration-500">
                 <svg className="w-9 h-9" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" d="M5 13l4 4L19 7" />
@@ -104,9 +232,32 @@ const SourceModal: React.FC<SourceModalProps> = ({ onClose, onAdd }) => {
             </div>
           )}
 
+          {isUploading && (
+            <div className="absolute inset-0 bg-white/40 z-50 flex flex-col items-center justify-center backdrop-blur-md animate-in fade-in duration-300">
+              <div className="w-12 h-12 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin mb-5"></div>
+              <p className="text-[15px] font-bold text-gray-700">正在为您上传并处理资料...</p>
+              <p className="text-[11px] text-gray-400 mt-2 font-medium">正在提取核心观点与上下文</p>
+            </div>
+          )}
+
+          {uploadError && (
+            <div className="absolute inset-0 z-50 flex items-start justify-center pt-8 animate-in fade-in">
+              <div className="bg-red-50 border border-red-200 text-red-600 px-6 py-4 rounded-2xl text-sm font-bold shadow-2xl flex items-center gap-3 max-w-md">
+                <svg className="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span className="flex-1">{uploadError}</span>
+                <button onClick={() => setUploadError(null)} className="text-red-400 hover:text-red-600">
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          )}
+
           {mode === 'grid' ? (
             <>
-              {/* Header */}
               <div className="text-center mb-10 shrink-0">
                 <h2 className="text-[22px] font-bold text-gray-900 tracking-tight leading-tight">
                   根据以下内容生成音频概览和视频概览
@@ -117,7 +268,6 @@ const SourceModal: React.FC<SourceModalProps> = ({ onClose, onAdd }) => {
               </div>
 
               <div className="space-y-8 flex-1">
-                {/* Custom Search/Upload Bar */}
                 <div className="relative bg-white/80 border border-blue-100 rounded-[30px] p-2.5 flex items-center transition-all focus-within:shadow-[0_4px_24px_rgba(66,133,244,0.1)] focus-within:border-[#4285f4] group h-[96px]">
                   <div className="flex flex-col flex-1 px-5">
                     <div className="flex items-center gap-3 mb-2">
@@ -157,7 +307,6 @@ const SourceModal: React.FC<SourceModalProps> = ({ onClose, onAdd }) => {
                   </button>
                 </div>
 
-                {/* Dotted Upload Box */}
                 <button 
                   onClick={handleBoxClick}
                   className="w-full border-2 border-dashed border-blue-200 rounded-[36px] py-12 flex flex-col items-center justify-center bg-white/40 hover:bg-white/80 transition-all group outline-none"
@@ -175,7 +324,6 @@ const SourceModal: React.FC<SourceModalProps> = ({ onClose, onAdd }) => {
                   </div>
                 </button>
 
-                {/* Bottom Source Options */}
                 <div className="grid grid-cols-4 gap-4">
                   <button 
                     onClick={() => fileInputRef.current?.click()}
@@ -190,7 +338,7 @@ const SourceModal: React.FC<SourceModalProps> = ({ onClose, onAdd }) => {
                   </button>
 
                   <button 
-                    onClick={() => simulateUpload('网址来源', 'link')}
+                    onClick={handleWebsiteClick}
                     className="flex flex-col items-center gap-3.5 p-6 border border-white/50 rounded-[30px] hover:shadow-xl hover:-translate-y-1 transition-all bg-white/50 hover:bg-white group"
                   >
                     <div className="w-12 h-12 rounded-full bg-[#fce8e6] flex items-center justify-center text-[#d93025] group-hover:scale-110 transition-transform">
@@ -200,7 +348,12 @@ const SourceModal: React.FC<SourceModalProps> = ({ onClose, onAdd }) => {
                   </button>
 
                   <button 
-                    onClick={() => simulateUpload('Google Drive 文档', 'doc')}
+                    onClick={() => {
+                      const name = prompt('请输入 Google Drive 文档名称');
+                      if (name) {
+                        handleWebsiteUpload(`Google Drive: ${name}`);
+                      }
+                    }}
                     className="flex flex-col items-center gap-3.5 p-6 border border-white/50 rounded-[30px] hover:shadow-xl hover:-translate-y-1 transition-all bg-white/50 hover:bg-white group"
                   >
                     <div className="w-12 h-12 rounded-full bg-[#e6f4ea] flex items-center justify-center text-[#1e8e3e] group-hover:scale-110 transition-transform">
@@ -229,7 +382,7 @@ const SourceModal: React.FC<SourceModalProps> = ({ onClose, onAdd }) => {
             <div className="flex-1 flex flex-col animate-in slide-in-from-right-6 duration-400">
               <div className="flex items-center gap-4 mb-8">
                 <button 
-                  onClick={() => setMode('grid')}
+                  onClick={() => { setMode('grid'); setPastedText(''); }}
                   className="p-2.5 hover:bg-white/50 rounded-full transition-colors text-gray-500"
                 >
                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15 19l-7-7 7-7" /></svg>
@@ -239,21 +392,21 @@ const SourceModal: React.FC<SourceModalProps> = ({ onClose, onAdd }) => {
               
               <textarea 
                 className="flex-1 w-full bg-white/40 border-none rounded-[32px] p-8 text-sm font-medium outline-none focus:ring-4 focus:ring-blue-100/50 resize-none custom-scrollbar shadow-inner"
-                placeholder="在此粘贴研究文字内容，Gemini 将立即为您启动解析..."
+                placeholder="在此粘贴研究文字内容，系统将立即为您启动解析..."
                 value={pastedText}
                 onChange={(e) => setPastedText(e.target.value)}
               />
               
               <div className="mt-8 flex justify-end gap-4">
                 <button 
-                  onClick={() => setMode('grid')}
+                  onClick={() => { setMode('grid'); setPastedText(''); }}
                   className="px-8 py-3 rounded-full text-[15px] font-bold text-gray-400 hover:text-gray-600 transition-colors"
                 >
                   返回
                 </button>
                 <button 
                   onClick={handlePasteSubmit}
-                  disabled={!pastedText.trim()}
+                  disabled={!pastedText.trim() || isUploading}
                   className="px-10 py-3 bg-[#4285f4] text-white rounded-full text-[15px] font-bold hover:bg-blue-600 transition-all shadow-lg shadow-blue-100 disabled:opacity-50 active:scale-95"
                 >
                   开始解析

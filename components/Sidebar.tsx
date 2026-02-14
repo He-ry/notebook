@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import { Source } from '../types';
+import { useToast } from './Toast';
 
 interface SidebarProps {
   sources: Source[];
@@ -11,14 +12,29 @@ interface SidebarProps {
   onRemoveSource: (id: string) => void;
   onGoHome: () => void;
   onToggleCollapse: () => void;
+  onViewSource?: (source: Source) => void;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ sources, selectedSourceIds, onToggleSource, isOpen, onAddSource, onRemoveSource, onGoHome, onToggleCollapse }) => {
+const Sidebar: React.FC<SidebarProps> = ({ sources, selectedSourceIds, onToggleSource, isOpen, onAddSource, onRemoveSource, onGoHome, onToggleCollapse, onViewSource }) => {
+  const { showToast } = useToast();
   const [sourceToDelete, setSourceToDelete] = useState<Source | null>(null);
+
+  const handleViewSource = (e: React.MouseEvent, source: Source) => {
+    e.stopPropagation();
+    if (!selectedSourceIds.includes(source.id)) {
+      onToggleSource(source.id);
+    }
+    if (onViewSource) {
+      onViewSource(source);
+    }
+  };
 
   const handleRemoveSource = (e: React.MouseEvent, source: Source) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!selectedSourceIds.includes(source.id)) {
+      onToggleSource(source.id);
+    }
     setSourceToDelete(source);
   };
 
@@ -26,6 +42,7 @@ const Sidebar: React.FC<SidebarProps> = ({ sources, selectedSourceIds, onToggleS
     if (sourceToDelete) {
       onRemoveSource(sourceToDelete.id);
       setSourceToDelete(null);
+      showToast('删除成功', 'success');
     }
   };
 
@@ -46,10 +63,22 @@ const Sidebar: React.FC<SidebarProps> = ({ sources, selectedSourceIds, onToggleS
           <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M14,2H6A2,2 0 0,0,4,4V20A2,2 0 0,0,6,22H18A2,2 0 0,0,20,20V8L14,2M13,9V3.5L18.5,9H13Z"/></svg>
         </div>
       );
-    } else if (source.type === 'link') {
-       return (
-        <div className={`${baseClasses} bg-emerald-50 text-emerald-600 shadow-sm`}>
-           <span className="text-xs italic font-serif font-black">C</span>
+    } else if (source.type === 'audio') {
+      return (
+        <div className={`${baseClasses} bg-purple-50 text-purple-500 shadow-sm`}>
+          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+        </div>
+      );
+    } else if (source.type === 'website') {
+      return (
+        <div className={`${baseClasses} bg-orange-50 text-orange-500 shadow-sm`}>
+          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+        </div>
+      );
+    } else if (source.type === 'image') {
+      return (
+        <div className={`${baseClasses} bg-pink-50 text-pink-500 shadow-sm`}>
+          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
         </div>
       );
     } else {
@@ -63,7 +92,7 @@ const Sidebar: React.FC<SidebarProps> = ({ sources, selectedSourceIds, onToggleS
 
   if (!isOpen) {
     return (
-      <aside className="w-[72px] h-full flex flex-col items-center bg-white border-r border-gray-100 py-4 gap-6 relative">
+      <aside className="w-full h-full flex flex-col items-center bg-white py-4 gap-6 relative">
         <button 
           onClick={onToggleCollapse}
           className="p-2 hover:bg-gray-100 rounded-xl text-gray-400 transition-colors"
@@ -88,24 +117,49 @@ const Sidebar: React.FC<SidebarProps> = ({ sources, selectedSourceIds, onToggleS
         </button>
 
         <div className="w-full flex-1 overflow-y-auto px-2 flex flex-col items-center gap-4 pt-4 custom-scrollbar">
-          {sources.map(source => (
-            <button
-              key={source.id}
-              onClick={() => onToggleSource(source.id)}
-              title={source.title}
-              className="transition-transform active:scale-90"
-            >
-              {renderSourceIcon(source, selectedSourceIds.includes(source.id))}
-            </button>
-          ))}
+          {sources.map(source => {
+            const isParsing = source.parseStatus === 'pending' || source.parseStatus === 'processing';
+            const isParseFailed = source.parseStatus === 'failure';
+            const isAnalyzing = source.analysisStatus === 'pending' || source.analysisStatus === 'processing';
+            const isDisabled = isParsing || isParseFailed;
+            return (
+              <button
+                key={source.id}
+                onClick={() => !isDisabled && onToggleSource(source.id)}
+                title={source.title}
+                className="transition-transform active:scale-90"
+              >
+                {isParsing ? (
+                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-500 flex items-center justify-center animate-pulse">
+                    <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                  </div>
+                ) : isParseFailed ? (
+                  <div className="w-8 h-8 rounded-lg bg-red-50 text-red-500 flex items-center justify-center">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                ) : isAnalyzing ? (
+                  <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-500 flex items-center justify-center">
+                    <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                    </svg>
+                  </div>
+                ) : (
+                  renderSourceIcon(source, selectedSourceIds.includes(source.id))
+                )}
+              </button>
+            );
+          })}
         </div>
       </aside>
     );
   }
 
   return (
-    <aside className="w-[280px] h-full flex flex-col bg-white shrink-0 border-r border-gray-100 overflow-hidden relative">
-      {/* Custom Confirmation Modal for Deletion - Smaller and Centered */}
+    <aside className="w-full h-full flex flex-col bg-white shrink-0 overflow-hidden relative">
       {sourceToDelete && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
           {/* Backdrop */}
@@ -180,30 +234,115 @@ const Sidebar: React.FC<SidebarProps> = ({ sources, selectedSourceIds, onToggleS
         ) : (
           sources.map(source => {
             const isSelected = selectedSourceIds.includes(source.id);
+            const isParsing = source.parseStatus === 'pending' || source.parseStatus === 'processing';
+            const isParseFailed = source.parseStatus === 'failure';
+            const isAnalyzing = source.analysisStatus === 'pending' || source.analysisStatus === 'processing';
+            const isAnalysisFailed = source.analysisStatus === 'failure';
+            const isAnalysisSuccess = source.analysisStatus === 'success';
+            const isDisabled = isParsing || isParseFailed;
+            
+            const getBorderColor = () => {
+              if (!isSelected) return 'border-gray-100';
+              if (isParsing) return 'border-blue-300 bg-blue-50/50';
+              if (isParseFailed) return 'border-red-300 bg-red-50/50';
+              if (isAnalyzing) return 'border-purple-300 bg-purple-50/50';
+              if (isAnalysisSuccess) return 'border-green-300 bg-green-50/50';
+              if (isAnalysisFailed) return 'border-red-300 bg-red-50/50';
+              return 'border-blue-100 bg-blue-50/20 shadow-sm';
+            };
+            
             return (
               <div 
                 key={source.id} 
-                onClick={() => onToggleSource(source.id)}
-                className={`group flex items-center gap-3 p-3 rounded-xl border transition-all duration-200 cursor-pointer ${
-                  isSelected 
-                    ? 'border-blue-100 bg-blue-50/20 shadow-sm' 
-                    : 'border-transparent hover:border-gray-100 hover:bg-gray-50'
-                }`}
+                onClick={() => !isDisabled && onToggleSource(source.id)}
+                className={`group flex items-center gap-3 p-3 rounded-xl border transition-all duration-200 cursor-pointer ${getBorderColor()}`}
               >
-                {renderSourceIcon(source, false)}
-                <p className={`text-[14px] font-semibold truncate flex-1 ${isSelected ? 'text-blue-600' : 'text-gray-700'}`}>
-                  {source.title}
-                </p>
+                {isParsing ? (
+                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-500 flex items-center justify-center flex-shrink-0">
+                    <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                  </div>
+                ) : isParseFailed ? (
+                  <div className="w-8 h-8 rounded-lg bg-red-50 text-red-500 flex items-center justify-center flex-shrink-0">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                ) : isAnalyzing ? (
+                  <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-500 flex items-center justify-center flex-shrink-0">
+                    <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                    </svg>
+                  </div>
+                ) : isAnalysisSuccess ? (
+                  <div className="w-8 h-8 rounded-lg bg-green-50 text-green-500 flex items-center justify-center flex-shrink-0">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                ) : (
+                  renderSourceIcon(source, isSelected)
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className={`text-[14px] font-semibold truncate ${isParsing ? 'text-blue-500' : isParseFailed ? 'text-red-500' : isAnalyzing ? 'text-purple-500' : isAnalysisSuccess ? 'text-green-600' : isSelected ? 'text-blue-600' : 'text-gray-700'}`}>
+                    {source.title}
+                  </p>
+                  {isParsing && (
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <svg className="w-3 h-3 text-blue-400 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                      </svg>
+                      <p className="text-[11px] text-blue-400">解析中...</p>
+                    </div>
+                  )}
+                  {isParseFailed && (
+                    <p className="text-[11px] text-red-400 mt-0.5">解析失败</p>
+                  )}
+                  {!isParsing && !isParseFailed && isAnalyzing && (
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <svg className="w-3 h-3 text-purple-400 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                      </svg>
+                      <p className="text-[11px] text-purple-400">AI分析中...</p>
+                    </div>
+                  )}
+                  {!isParsing && !isParseFailed && isAnalysisFailed && (
+                    <p className="text-[11px] text-red-400 mt-0.5">分析失败</p>
+                  )}
+                  {!isParsing && !isParseFailed && isAnalysisSuccess && (
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <svg className="w-3 h-3 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+                      </svg>
+                      <p className="text-[11px] text-green-500">AI分析完成</p>
+                    </div>
+                  )}
+                </div>
                 
-                <button 
-                  onClick={(e) => handleRemoveSource(e, source)}
-                  className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-red-50 rounded-lg text-gray-400 hover:text-red-500 transition-all"
-                  title="移除资料"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
+                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  {!isParsing && !isParseFailed && (
+                    <button 
+                      onClick={(e) => handleViewSource(e, source)}
+                      className="p-1.5 hover:bg-blue-50 rounded-lg transition-all"
+                      title="查看原文"
+                    >
+                      <svg className="w-4 h-4 text-gray-400 hover:text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                      </svg>
+                    </button>
+                  )}
+                  <button 
+                    onClick={(e) => handleRemoveSource(e, source)}
+                    className={`p-1.5 hover:bg-red-50 rounded-lg transition-all ${isParsing ? 'invisible' : ''}`}
+                    title="移除资料"
+                  >
+                    <svg className="w-4 h-4 text-gray-400 hover:text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                  </button>
+                </div>
               </div>
             );
           })

@@ -1,0 +1,7 @@
+{
+  "name": "Gemini 智能笔记本",
+  "description": "一个功能强大的 AI 驱动的研究和笔记助手，可以整理您的来源、生成摘要，并允许您与数据进行对话，灵感来自 NotebookLM。",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
